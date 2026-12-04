@@ -42,7 +42,7 @@ Sentry.init({
 App({});
 ```
 
-TypeScript 项目可将同版本的 `@sentry/core` 安装为开发依赖来解析 SDK 声明。
+TypeScript 项目只需安装精简包，即可从 `sentry-miniapp-lite` 导入 `LiteOptions` 和 `User`。
 
 ## 采集范围
 

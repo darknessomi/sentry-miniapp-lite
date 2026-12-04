@@ -88,10 +88,7 @@ export function verifySnapshot(root) {
   if (localPackage.version !== lock.version) {
     throw new Error('精简版版本号必须与锁定的上游版本一致。');
   }
-  if (
-    JSON.stringify(runtimePins(localPackage)) !== JSON.stringify(lock.runtime) ||
-    localPackage.peerDependencies?.['@sentry/core'] !== lock.runtime.core
-  ) {
+  if (JSON.stringify(runtimePins(localPackage)) !== JSON.stringify(lock.runtime)) {
     throw new Error('运行时依赖与上游快照不一致，请使用 sync:upstream 一起更新。');
   }
   return lock;
@@ -194,7 +191,6 @@ function sync(root, ref, dryRun) {
     const pkg = readJson(candidate, 'package.json');
     pkg.version = sourcePackage.version;
     pkg.devDependencies['@sentry/core'] = runtime.core;
-    pkg.peerDependencies['@sentry/core'] = runtime.core;
     pkg.devDependencies['core-js'] = runtime.coreJs;
     pkg.devDependencies['core-js-pure'] = runtime.coreJsPure;
     pkg.engines.node = runtime.node;

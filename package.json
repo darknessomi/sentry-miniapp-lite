@@ -84,6 +84,8 @@
     "lodash": "4.18.1",
     "prettier": "^3.9.6",
     "publint": "^0.3.24",
+    "rollup": "^4.34.9",
+    "rollup-plugin-dts": "^6.5.1",
     "typescript": "^5.8.3",
     "vite": "^8.2.2",
     "vite-plugin-dts": "^5.1.0",
@@ -112,13 +114,5 @@
     "breadcrumbs",
     "微信小程序",
     "错误监控"
-  ],
-  "peerDependencies": {
-    "@sentry/core": "11.20.0"
-  },
-  "peerDependenciesMeta": {
-    "@sentry/core": {
-      "optional": true
-    }
-  }
+  ]
 }

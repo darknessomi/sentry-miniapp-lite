@@ -39,7 +39,7 @@ Sentry.init({
 App({});
 ```
 
-Use `captureException`, `captureMessage` or `addBreadcrumb` for explicit reporting and context. Page and navigation query parameters are omitted by default. The build also includes a Source Map and public TypeScript declarations. TypeScript users can install the matching `@sentry/core` as a development dependency for the declaration types.
+Use `captureException`, `captureMessage` or `addBreadcrumb` for explicit reporting and context. Page and navigation query parameters are omitted by default. The build also includes a Source Map and public TypeScript declarations. TypeScript users can import `LiteOptions` and `User` directly from `sentry-miniapp-lite`. All required types ship with the package.
 
 The Lite build trims Core's internal debug logging. Tracing, user feedback, sessions, standalone logs and metrics, offline delivery and replay are available in the full SDK.
 

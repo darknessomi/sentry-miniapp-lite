@@ -20,6 +20,12 @@
 npm install https://github.com/darknessomi/sentry-miniapp-lite/releases/download/v2.3.1/sentry-miniapp-lite-2.3.1.tgz
 ```
 
+npm 12 默认限制远程归档依赖。用 `--allow-remote=root` 允许当前项目直接安装该归档。[npm 12 发布说明](https://github.com/npm/cli/releases/tag/v12.0.0)
+
+```sh
+npm install --allow-remote=root https://github.com/darknessomi/sentry-miniapp-lite/releases/download/v2.3.1/sentry-miniapp-lite-2.3.1.tgz
+```
+
 也可从同一 Release 下载独立的 `sentry-miniapp-lite.js` 放入 `lib/`，并将示例中的 `require` 改为 `require('./lib/sentry-miniapp-lite.js')`。单文件已内置运行时依赖。
 
 在小程序后台把 DSN 对应的上报域名配置为合法请求域名，在 `App()` 注册前初始化。

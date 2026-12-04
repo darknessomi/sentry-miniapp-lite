@@ -72,8 +72,15 @@ jobs:
           console.log('- 版本 **' + pkg.version + '** 与上游一致，源码快照为 lizhiyao/sentry-miniapp@' + upstream.commit.slice(0, 7) + '。');
           console.log('');
           const fence = String.fromCharCode(96).repeat(3);
+          const archive = 'https://github.com/' + process.env.GITHUB_REPOSITORY + '/releases/download/' + process.env.GITHUB_REF_NAME + '/sentry-miniapp-lite-' + pkg.version + '.tgz';
           console.log(fence + 'sh');
-          console.log('npm install https://github.com/' + process.env.GITHUB_REPOSITORY + '/releases/download/' + process.env.GITHUB_REF_NAME + '/sentry-miniapp-lite-' + pkg.version + '.tgz');
+          console.log('npm install ' + archive);
+          console.log(fence);
+          console.log('');
+          console.log('npm 12 默认限制远程归档依赖，使用以下命令安装。');
+          console.log('');
+          console.log(fence + 'sh');
+          console.log('npm install --allow-remote=root ' + archive);
           console.log(fence);
           JS
           if draft=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft); then

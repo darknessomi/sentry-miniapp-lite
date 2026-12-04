@@ -41,3 +41,7 @@ yarn sync:upstream master
 ## GitHub 发版
 
 PR 合入 `master` 且 CI 通过后，从对应提交推送 `v<上游版本>` 标签。`Publish Lite` 校验标签、包版本和上游快照版本一致，构建并检查安装包，再将精简版归档、独立 JS、Source Map 和公开声明上传到 GitHub Release。
+
+开发依赖安装后由 `prepare` 初始化 Husky。构建后运行 `yarn pack:release`，可在 `scratch/` 生成使用独立公开清单的 npm 归档。该清单只携带供安装和运行使用的字段。
+
+同版本的归档清单需要修正时，可在 `master` 上手动运行 `Publish Lite` 并填写现有发布标签。工作流先核对三个独立产物的校验和，再替换 npm 归档。

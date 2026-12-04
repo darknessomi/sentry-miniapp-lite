@@ -4,12 +4,10 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { createContext, runInContext } from 'node:vm';
-import { pack, unpack } from '@publint/pack';
+import { unpack } from '@publint/pack';
 import { TraceMap } from '@jridgewell/trace-mapping';
-
-const repo = fileURLToPath(new URL('../../', import.meta.url));
+import { packRelease } from './pack-release.mjs';
 const outputFiles = [
   'sentry-miniapp-lite.d.ts',
   'sentry-miniapp-lite.js',
@@ -18,11 +16,7 @@ const outputFiles = [
 
 const temp = await mkdtemp(join(tmpdir(), 'sentry-miniapp-lite-pack-'));
 try {
-  const tarballPath = await pack(repo, {
-    packageManager: 'npm',
-    ignoreScripts: true,
-    destination: temp,
-  });
+  const tarballPath = await packRelease(temp);
   const { files, rootDir } = await unpack(await readFile(tarballPath));
   const contents = new Map(
     files.map(({ name, data }) => [name.slice(rootDir.length + 1), Buffer.from(data)]),
@@ -36,6 +30,8 @@ try {
   ]);
   const manifest = JSON.parse(contents.get('package.json').toString('utf8'));
   assert.equal(manifest.name, 'sentry-miniapp-lite');
+  assert.equal(manifest.scripts, undefined, '发布包仅携带运行产物及公开清单');
+  assert.equal(manifest.devDependencies, undefined);
   assert.equal(manifest.main, 'dist/sentry-miniapp-lite.js');
   assert.deepEqual(manifest.dependencies ?? {}, {}, '运行文件内联所有运行时依赖');
   assert.deepEqual(manifest.peerDependenciesMeta, { '@sentry/core': { optional: true } });
@@ -53,7 +49,6 @@ try {
       'install',
       '--offline',
       '--omit=dev',
-      '--ignore-scripts',
       '--no-audit',
       '--no-fund',
       '--no-package-lock',

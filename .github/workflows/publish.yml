@@ -3,14 +3,23 @@ name: Publish Lite
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 已发布的版本标签，用于重新生成 npm 归档
+        required: true
+        type: string
+
+env:
+  RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
 
 concurrency:
-  group: publish-lite-${{ github.ref }}
+  group: publish-lite-${{ inputs.release_tag || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
   publish:
-    if: github.repository == 'darknessomi/sentry-miniapp-lite'
+    if: github.repository == 'darknessomi/sentry-miniapp-lite' && (github.event_name == 'push' || github.ref == 'refs/heads/master')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -24,14 +33,15 @@ jobs:
           node-version: 24.x
       - name: Verify tag and upstream version
         run: |
-          git merge-base --is-ancestor HEAD origin/master
           node <<'JS'
           const assert = require('node:assert/strict');
           const { version } = require('./package.json');
           const upstream = require('./upstream.lock.json');
           assert.equal(version, upstream.version, 'Lite version must match upstream');
-          assert.equal(process.env.GITHUB_REF_NAME, 'v' + version, 'Tag must match Lite version');
+          assert.equal(process.env.RELEASE_TAG, 'v' + version, 'Tag must match Lite version');
           JS
+          git merge-base --is-ancestor HEAD origin/master
+          git merge-base --is-ancestor "refs/tags/$RELEASE_TAG" HEAD
       - name: Install and validate
         run: |
           corepack enable
@@ -44,8 +54,7 @@ jobs:
         run: |
           release_dir="$RUNNER_TEMP/lite-release"
           version="$(node -p 'require("./package.json").version')"
-          mkdir -p "$release_dir"
-          npm pack --ignore-scripts --pack-destination "$release_dir"
+          yarn pack:release "$release_dir"
           test -s "$release_dir/sentry-miniapp-lite-$version.tgz"
           cp dist/sentry-miniapp-lite.js \
             dist/sentry-miniapp-lite.js.map \
@@ -53,10 +62,11 @@ jobs:
             "$release_dir/"
       - uses: actions/upload-artifact@v4
         with:
-          name: sentry-miniapp-lite-${{ github.ref_name }}
+          name: sentry-miniapp-lite-${{ env.RELEASE_TAG }}
           path: ${{ runner.temp }}/lite-release/*
           if-no-files-found: error
       - name: Publish GitHub Release
+        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -91,3 +101,48 @@ jobs:
           fi
           gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" "$release_dir/"* --clobber
           gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false
+      - name: Replace the published npm archive
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          release_dir="$RUNNER_TEMP/lite-release"
+          archive="sentry-miniapp-lite-${RELEASE_TAG#v}.tgz"
+          endpoint="repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG"
+          release=$(gh api "$endpoint")
+          jq -e '.draft == false and .immutable == false' <<< "$release" >/dev/null
+
+          asset_digest() {
+            jq -er --arg name "$1" '.assets[] | select(.name == $name) | .digest'
+          }
+          file_digest() {
+            printf 'sha256:%s\n' "$(sha256sum "$1" | cut -d' ' -f1)"
+          }
+
+          for file in sentry-miniapp-lite.js sentry-miniapp-lite.js.map sentry-miniapp-lite.d.ts; do
+            expected=$(asset_digest "$file" <<< "$release")
+            if [[ "$(file_digest "$release_dir/$file")" != "$expected" ]]; then
+              echo "$file differs from the published release"
+              exit 1
+            fi
+          done
+
+          previous=$(asset_digest "$archive" <<< "$release")
+          expected=$(file_digest "$release_dir/$archive")
+          if [[ "$previous" == "$expected" ]]; then
+            echo 'The published archive is already current'
+            exit 0
+          fi
+
+          backup_dir=$(mktemp -d "$RUNNER_TEMP/lite-release-backup.XXXXXX")
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern "$archive" --dir "$backup_dir"
+          test "$(file_digest "$backup_dir/$archive")" = "$previous"
+          if gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" "$release_dir/$archive" --clobber &&
+             uploaded=$(gh api "$endpoint" | asset_digest "$archive") && [[ "$uploaded" == "$expected" ]]; then
+            echo "Replaced $archive"
+          else
+            echo 'Archive replacement failed, restoring the previous archive'
+            gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" "$backup_dir/$archive" --clobber
+            exit 1
+          fi

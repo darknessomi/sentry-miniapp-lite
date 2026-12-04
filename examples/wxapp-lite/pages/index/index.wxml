@@ -1,0 +1,1 @@
+<button bindtap="openDetail">打开详情页</button>

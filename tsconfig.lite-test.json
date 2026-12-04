@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.lite.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "types": ["node", "vitest/globals"],
+    "noPropertyAccessFromIndexSignature": false,
+    "noUncheckedIndexedAccess": false
+  },
+  "include": ["lite/**/*.ts", "src/core-js-pure.d.ts"]
+}

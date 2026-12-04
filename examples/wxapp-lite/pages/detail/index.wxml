@@ -1,0 +1,2 @@
+<button bindtap="captureError">手动上报测试异常</button>
+<button bindtap="throwError">抛出测试异常</button>

@@ -6233,9 +6233,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"sentry-miniapp@workspace:.":
+"sentry-miniapp-lite@workspace:.":
   version: 0.0.0-use.local
-  resolution: "sentry-miniapp@workspace:."
+  resolution: "sentry-miniapp-lite@workspace:."
   dependencies:
     "@babel/core": "npm:^7.29.7"
     "@babel/parser": "npm:7.29.15"
@@ -6272,10 +6272,11 @@ __metadata:
     vite-plugin-dts: "npm:^5.1.0"
     vitepress: "npm:^1.6.4"
     vitest: "npm:^4.1.11"
-  bin:
-    sentry-miniapp-replay-instrument: scripts/replay-instrument.mjs
-    sentry-miniapp-sourcemap-doctor: scripts/doctor-sourcemap.mjs
-    sentry-miniapp-sourcemap-merge: scripts/merge-sourcemap.mjs
+  peerDependencies:
+    "@sentry/core": 11.20.0
+  peerDependenciesMeta:
+    "@sentry/core":
+      optional: true
   languageName: unknown
   linkType: soft
 

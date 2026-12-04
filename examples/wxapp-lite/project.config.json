@@ -1,0 +1,9 @@
+{
+  "appid": "touristappid",
+  "projectname": "sentry-miniapp-lite",
+  "compileType": "miniprogram",
+  "setting": { "es6": true, "minified": true, "urlCheck": true },
+  "packOptions": {
+    "ignore": [{ "type": "file", "value": "lib/sentry-miniapp-lite.js.map" }]
+  }
+}

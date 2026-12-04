@@ -15,6 +15,7 @@
     "check:build-output": "node scripts/internal/check-build-output.mjs dist/sentry-miniapp-lite.js",
     "check:bundle-size": "node scripts/lite/check-bundle-size.mjs",
     "check:package": "publint --level error && node scripts/lite/check-package.mjs",
+    "pack:release": "node scripts/lite/pack-release.mjs",
     "build:miniapp": "yarn build && node scripts/lite/prepare-example.mjs",
     "dev": "vite build --watch",
     "dev:miniapp": "vite build --watch --outDir examples/wxapp-lite/lib",

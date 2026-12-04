@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "resolveJsonModule": true,
+    "declarationMap": false
+  },
+  "include": ["lite/entry.ts", "src/core-js-pure.d.ts"]
+}

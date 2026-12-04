@@ -3,7 +3,12 @@ import tseslint from '@typescript-eslint/eslint-plugin';
 import globals from 'globals';
 import { defineConfig } from 'eslint/config';
 
-const lintFiles = ['src/**/*.{ts,js,mjs}', 'test/**/*.{ts,js,mjs}', 'scripts/**/*.{ts,js,mjs,cjs,cts}'];
+const lintFiles = [
+  'lite/**/*.{ts,js,mjs}',
+  'src/**/*.{ts,js,mjs}',
+  'test/**/*.{ts,js,mjs}',
+  'scripts/**/*.{ts,js,mjs,cjs,cts}',
+];
 
 export default defineConfig([
   {

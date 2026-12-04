@@ -34,7 +34,7 @@ jobs:
       run: yarn install --immutable
 
     - name: Run shared quality checks
-      run: node scripts/internal/release-checks.mjs quality
+      run: yarn lint && yarn typecheck && yarn test && yarn build:miniapp
 
     - name: Save diagnostics
       if: always()
@@ -74,7 +74,7 @@ jobs:
       run: yarn install --immutable
 
     - name: Run shared compatibility checks
-      run: node scripts/internal/release-checks.mjs node
+      run: yarn test:shuffle && yarn build
 
     - name: Save diagnostics
       if: always()

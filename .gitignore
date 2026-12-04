@@ -20,6 +20,7 @@ packages/*/esm/
 coverage/
 scratch/
 examples/wxapp/lib/
+examples/wxapp-lite/lib/
 *.pyc
 *.tsbuildinfo
 

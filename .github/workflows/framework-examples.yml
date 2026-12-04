@@ -29,6 +29,7 @@ env:
 
 jobs:
   build:
+    if: github.repository == 'lizhiyao/sentry-miniapp'
     name: Build ${{ matrix.name }} example
     runs-on: ubuntu-latest
     timeout-minutes: 20

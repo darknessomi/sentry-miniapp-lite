@@ -20,6 +20,12 @@ Install the archive from GitHub with npm and run **Build npm** in the WeChat dev
 npm install https://github.com/darknessomi/sentry-miniapp-lite/releases/download/v2.3.1/sentry-miniapp-lite-2.3.1.tgz
 ```
 
+npm 12 restricts remote archive dependencies by default. Use `--allow-remote=root` to allow this direct dependency in the current project. [npm 12 release notes](https://github.com/npm/cli/releases/tag/v12.0.0)
+
+```sh
+npm install --allow-remote=root https://github.com/darknessomi/sentry-miniapp-lite/releases/download/v2.3.1/sentry-miniapp-lite-2.3.1.tgz
+```
+
 You can also copy the standalone `sentry-miniapp-lite.js` from the same release into `lib/` and use `require('./lib/sentry-miniapp-lite.js')`. Add your Sentry ingest domain to the project's request allowlist and initialize the SDK before calling `App()`.
 
 ```js

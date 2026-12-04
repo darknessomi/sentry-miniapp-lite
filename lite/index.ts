@@ -52,6 +52,8 @@ export {
   withScope,
 } from '@sentry/core';
 
+export type { User } from '@sentry/core';
+
 export type LiteOptions = Pick<
   ClientOptions,
   | 'dsn'

@@ -22,8 +22,6 @@ const publishedFields = [
   'types',
   'exports',
   'files',
-  'peerDependencies',
-  'peerDependenciesMeta',
 ];
 
 export async function packRelease(destination) {

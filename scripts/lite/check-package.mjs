@@ -34,7 +34,7 @@ try {
   assert.equal(manifest.devDependencies, undefined);
   assert.equal(manifest.main, 'dist/sentry-miniapp-lite.js');
   assert.deepEqual(manifest.dependencies ?? {}, {}, '运行文件内联所有运行时依赖');
-  assert.deepEqual(manifest.peerDependenciesMeta, { '@sentry/core': { optional: true } });
+  assert.equal(manifest.peerDependencies, undefined);
   assert.deepEqual(manifest.exports, {
     '.': { types: './dist/sentry-miniapp-lite.d.ts', default: './dist/sentry-miniapp-lite.js' },
   });
@@ -63,6 +63,44 @@ try {
     installed.filter((entry) => entry.isDirectory()).map((entry) => entry.name),
     [manifest.name],
   );
+  await writeFile(
+    join(consumer, 'index.cts'),
+    `import { init, setUser, withScope, type LiteOptions, type User } from 'sentry-miniapp-lite';
+const user: User = { id: '42' };
+const options: LiteOptions = {
+  beforeSend(event) { event.user = user; return event; },
+  beforeBreadcrumb(breadcrumb) { return breadcrumb; },
+};
+const client = init(options);
+setUser(user);
+setUser(null);
+withScope(scope => scope.setExtra('context', 'test'));
+void client?.close();
+
+// @ts-expect-error User.id accepts only a string or number.
+setUser({ id: false });
+`,
+  );
+  await writeFile(
+    join(consumer, 'tsconfig.json'),
+    JSON.stringify({
+      compilerOptions: {
+        strict: true,
+        skipLibCheck: false,
+        noEmit: true,
+        module: 'Node16',
+        target: 'ES2022',
+        lib: ['ES2022'],
+        types: [],
+      },
+      files: ['index.cts'],
+    }),
+  );
+  const require = createRequire(import.meta.url);
+  execFileSync(process.execPath, [require.resolve('typescript/bin/tsc'), '-p', consumer], {
+    cwd: consumer,
+    stdio: 'inherit',
+  });
   const installedEntry = createRequire(consumerManifest).resolve(manifest.name);
   assert.equal(await readFile(installedEntry, 'utf8'), js);
   const map = new TraceMap(contents.get(manifest.main + '.map').toString('utf8'));
@@ -145,7 +183,7 @@ try {
     await sdk.close(1000);
   }
   assert.equal(onError, undefined);
-  console.log('精简版 npm 打包、独立安装和模拟微信运行检查通过');
+  console.log('精简版安装包已通过独立安装、严格类型检查和模拟微信运行验证');
 } finally {
   await rm(temp, { recursive: true, force: true });
 }

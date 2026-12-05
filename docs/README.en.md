@@ -14,19 +14,15 @@ The Lite edition reuses the pinned upstream source for error collection, Source 
 
 ## Install
 
-Install the archive from GitHub with npm and run **Build npm** in the WeChat developer tools. [GitHub Releases](https://github.com/darknessomi/sentry-miniapp-lite/releases)
+Install from npm and run **Build npm** in the WeChat developer tools. [npm package](https://www.npmjs.com/package/sentry-miniapp-lite)
 
 ```sh
-npm install https://github.com/darknessomi/sentry-miniapp-lite/releases/download/v2.3.1/sentry-miniapp-lite-2.3.1.tgz
+npm install sentry-miniapp-lite
 ```
 
-npm 12 restricts remote archive dependencies by default. Use `--allow-remote=root` to allow this direct dependency in the current project. [npm 12 release notes](https://github.com/npm/cli/releases/tag/v12.0.0)
+GitHub Releases also provides the same `.tgz` archive and the standalone `sentry-miniapp-lite.js`. To use the standalone file, copy it into `lib/` and use `require('./lib/sentry-miniapp-lite.js')`. [GitHub Releases](https://github.com/darknessomi/sentry-miniapp-lite/releases)
 
-```sh
-npm install --allow-remote=root https://github.com/darknessomi/sentry-miniapp-lite/releases/download/v2.3.1/sentry-miniapp-lite-2.3.1.tgz
-```
-
-You can also copy the standalone `sentry-miniapp-lite.js` from the same release into `lib/` and use `require('./lib/sentry-miniapp-lite.js')`. Add your Sentry ingest domain to the project's request allowlist and initialize the SDK before calling `App()`.
+Add your Sentry ingest domain to the project's request allowlist and initialize the SDK before calling `App()`.
 
 ```js
 const Sentry = require('sentry-miniapp-lite');

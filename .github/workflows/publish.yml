@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 已发布的版本标签，用于重新生成 npm 归档
+        description: 已发布的版本标签，用于修复 GitHub Release 归档
         required: true
         type: string
 
@@ -24,6 +24,8 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: write
+    outputs:
+      archive_sha256: ${{ steps.pack.outputs.archive_sha256 }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -51,11 +53,14 @@ jobs:
           yarn test
           yarn build
       - name: Prepare release files
+        id: pack
         run: |
           release_dir="$RUNNER_TEMP/lite-release"
           version="$(node -p 'require("./package.json").version')"
           yarn pack:release "$release_dir"
-          test -s "$release_dir/sentry-miniapp-lite-$version.tgz"
+          archive="$release_dir/sentry-miniapp-lite-$version.tgz"
+          test -s "$archive"
+          printf 'archive_sha256=%s\n' "$(sha256sum "$archive" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           cp dist/sentry-miniapp-lite.js \
             dist/sentry-miniapp-lite.js.map \
             dist/sentry-miniapp-lite.d.ts \
@@ -78,16 +83,19 @@ jobs:
           const size = require('node:fs').statSync('dist/sentry-miniapp-lite.js').size;
           console.log('原生微信小程序精简 SDK，保留错误上报、Source Map，以及页面、导航和交互面包屑。');
           console.log('');
-          console.log('- 独立运行 JS 为 **' + (size / 1024).toFixed(2) + ' KiB**。可直接下载 JS，也可安装 npm 归档。');
+          console.log('- 独立运行 JS 为 **' + (size / 1024).toFixed(2) + ' KiB**，可从 Assets 下载。');
           console.log('- 版本 **' + pkg.version + '** 与上游一致，源码快照为 lizhiyao/sentry-miniapp@' + upstream.commit.slice(0, 7) + '。');
           console.log('');
           const fence = String.fromCharCode(96).repeat(3);
           const archive = 'https://github.com/' + process.env.GITHUB_REPOSITORY + '/releases/download/' + process.env.GITHUB_REF_NAME + '/sentry-miniapp-lite-' + pkg.version + '.tgz';
+          console.log('### 安装');
+          console.log('');
           console.log(fence + 'sh');
-          console.log('npm install ' + archive);
+          console.log('npm install ' + pkg.name + '@' + pkg.version);
           console.log(fence);
           console.log('');
-          console.log('npm 12 默认限制远程归档依赖，使用以下命令安装。');
+          console.log('安装后，在微信开发者工具中执行「构建 npm」。npm 正在处理新版本时，也可以从 GitHub Release 安装同一归档。');
+          console.log('npm 12 安装远程归档时需要 `--allow-remote=root`。');
           console.log('');
           console.log(fence + 'sh');
           console.log('npm install --allow-remote=root ' + archive);
@@ -101,7 +109,7 @@ jobs:
           fi
           gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" "$release_dir/"* --clobber
           gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false
-      - name: Replace the published npm archive
+      - name: Repair the GitHub Release archive
         if: github.event_name == 'workflow_dispatch'
         shell: bash
         env:
@@ -135,6 +143,13 @@ jobs:
             exit 0
           fi
 
+          registry_integrity=$(npm view "sentry-miniapp-lite@${RELEASE_TAG#v}" dist.integrity --registry=https://registry.npmjs.org)
+          replacement_integrity="sha512-$(openssl dgst -sha512 -binary "$release_dir/$archive" | openssl base64 -A)"
+          if [[ "$replacement_integrity" != "$registry_integrity" ]]; then
+            echo 'The replacement archive must match the version published on npm'
+            exit 1
+          fi
+
           backup_dir=$(mktemp -d "$RUNNER_TEMP/lite-release-backup.XXXXXX")
           gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern "$archive" --dir "$backup_dir"
           test "$(file_digest "$backup_dir/$archive")" = "$previous"
@@ -146,3 +161,49 @@ jobs:
             gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" "$backup_dir/$archive" --clobber
             exit 1
           fi
+  publish-npm:
+    if: github.event_name == 'push'
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - name: Download and verify GitHub Release archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARCHIVE_SHA256: ${{ needs.publish.outputs.archive_sha256 }}
+        run: |
+          archive="sentry-miniapp-lite-${RELEASE_TAG#v}.tgz"
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern "$archive" --dir "$RUNNER_TEMP"
+          downloaded_sha256=$(sha256sum "$RUNNER_TEMP/$archive" | cut -d' ' -f1)
+          if [[ "$downloaded_sha256" != "$ARCHIVE_SHA256" ]]; then
+            echo "$archive differs from the archive built for GitHub Release"
+            exit 1
+          fi
+      - name: Publish archive to npm with Trusted Publishing
+        run: |
+          version="${RELEASE_TAG#v}"
+          archive="$RUNNER_TEMP/sentry-miniapp-lite-$version.tgz"
+          registry_url='https://registry.npmjs.org'
+          metadata=$(curl --fail --silent --show-error --retry 3 --max-time 30 "$registry_url/sentry-miniapp-lite")
+          published_integrity=$(jq -r --arg version "$version" '.versions[$version].dist.integrity // empty' <<< "$metadata")
+          if [[ -n "$published_integrity" ]]; then
+            archive_integrity="sha512-$(openssl dgst -sha512 -binary "$archive" | openssl base64 -A)"
+            if [[ "$archive_integrity" != "$published_integrity" ]]; then
+              echo "sentry-miniapp-lite@$version already exists on npm with different contents"
+              exit 1
+            fi
+            echo "sentry-miniapp-lite@$version is already on npm with the same archive"
+            exit 0
+          fi
+          npm publish "$archive" --registry="$registry_url" --access public --tag latest --ignore-scripts

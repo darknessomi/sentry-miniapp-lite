@@ -14,19 +14,13 @@
 
 ## 接入
 
-在业务项目中，用 npm 安装 GitHub Release 的精简版归档，再在微信开发者工具中执行「构建 npm」。[GitHub Releases](https://github.com/darknessomi/sentry-miniapp-lite/releases)
+在业务项目中从 npm 安装，再在微信开发者工具中执行「构建 npm」。[npm 包](https://www.npmjs.com/package/sentry-miniapp-lite)
 
 ```sh
-npm install https://github.com/darknessomi/sentry-miniapp-lite/releases/download/v2.3.1/sentry-miniapp-lite-2.3.1.tgz
+npm install sentry-miniapp-lite
 ```
 
-npm 12 默认限制远程归档依赖。用 `--allow-remote=root` 允许当前项目直接安装该归档。[npm 12 发布说明](https://github.com/npm/cli/releases/tag/v12.0.0)
-
-```sh
-npm install --allow-remote=root https://github.com/darknessomi/sentry-miniapp-lite/releases/download/v2.3.1/sentry-miniapp-lite-2.3.1.tgz
-```
-
-也可从同一 Release 下载独立的 `sentry-miniapp-lite.js` 放入 `lib/`，并将示例中的 `require` 改为 `require('./lib/sentry-miniapp-lite.js')`。单文件已内置运行时依赖。
+GitHub Release 提供同一份 `.tgz` 归档和独立的 `sentry-miniapp-lite.js`。使用独立 JS 时，将它放入 `lib/`，并将示例中的 `require` 改为 `require('./lib/sentry-miniapp-lite.js')`。单文件已内置运行时依赖。[GitHub Releases](https://github.com/darknessomi/sentry-miniapp-lite/releases)
 
 在小程序后台把 DSN 对应的上报域名配置为合法请求域名，在 `App()` 注册前初始化。
 

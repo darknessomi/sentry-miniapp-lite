@@ -19,6 +19,8 @@ yarn build
 
 ## 更新上游快照
 
+GitHub Actions 每周一北京时间 09:03 检查上游最新的正式 Release，也可手动运行 `Check Upstream Release`。发布版本高于 `upstream.lock.json` 中的版本时，会在本仓库创建 Issue。同一版本只提醒一次。
+
 使用分支、标签或完整提交 SHA。省略引用时读取上游的 `master`。
 
 ```sh

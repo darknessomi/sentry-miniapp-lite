@@ -1,72 +1,61 @@
-name: Check Sentry Core Update
+name: Check Upstream Release
 
 on:
   schedule:
-    # 每周一早上 9 点（UTC+8）检查
+    # 每周一北京时间 09:03
     - cron: '3 1 * * 1'
-  workflow_dispatch: # 支持手动触发
+  workflow_dispatch:
 
-env:
-  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+concurrency:
+  group: check-upstream-release
+  cancel-in-progress: false
 
 jobs:
   check-update:
     runs-on: ubuntu-latest
     permissions:
+      contents: read
       issues: write
-
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
 
-      - name: Get current and latest version
-        id: versions
-        run: |
-          CURRENT=$(node -p "require('./package.json').devDependencies['@sentry/core']")
-          LATEST=$(npm view @sentry/core version)
-          echo "current=$CURRENT" >> $GITHUB_OUTPUT
-          echo "latest=$LATEST" >> $GITHUB_OUTPUT
-          echo "Current: $CURRENT, Latest: $LATEST"
-
-      - name: Check if update needed
-        if: steps.versions.outputs.current != steps.versions.outputs.latest
+      - name: Check upstream release and open an issue
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          CURRENT: ${{ steps.versions.outputs.current }}
-          LATEST: ${{ steps.versions.outputs.latest }}
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
         run: |
-          TITLE="chore(deps): @sentry/core $CURRENT → $LATEST"
+          repository=$(jq -er '.repository' upstream.lock.json)
+          current=$(jq -er '.version' upstream.lock.json)
+          upstream=${repository#https://github.com/}
+          upstream=${upstream%.git}
+          release=$(gh api "repos/$upstream/releases/latest")
+          tag=$(jq -er '.tag_name' <<< "$release")
+          url=$(jq -er '.html_url' <<< "$release")
+          version=${tag#v}
 
-          # 检查是否已有同标题的 open Issue
-          EXISTING=$(gh issue list --state open --search "$TITLE" --json number --jq length)
-          if [ "$EXISTING" -gt "0" ]; then
-            echo "Issue already exists, skipping."
+          newer=$(ruby -e '
+            latest, locked = ARGV.map { |v| Gem::Version.new(v.split("+", 2).first) }
+            puts(latest > locked)
+          ' "$version" "$current")
+          if [[ "$newer" == false ]]; then
+            echo "快照 $current 已覆盖上游正式版 ${tag}。"
             exit 0
           fi
 
-          gh issue create \
-            --title "$TITLE" \
-            --label "dependencies" \
-            --body "$(cat <<EOF
-          ## @sentry/core 有新版本
+          marker="<!-- upstream-release: $upstream@$version -->"
+          existing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=all&per_page=100" |
+            jq -r --arg marker "$marker" '.[] | select(.pull_request == null and ((.body // "") | contains($marker))) | .html_url')
+          if [[ -n "$existing" ]]; then
+            echo "已提醒过 ${tag}：$existing"
+            exit 0
+          fi
 
-          | | 版本 |
-          |---|---|
-          | 当前 | \`$CURRENT\` |
-          | 最新 | \`$LATEST\` |
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "上游 $upstream 发布 $tag" --body-file - <<EOF
+          当前快照为 \`$current\`，上游已发布 [$tag]($url)。
 
-          ### 参考链接
+          可运行 \`yarn sync:upstream --dry-run $tag\` 验证此版本。
 
-          - [Changelog](https://github.com/getsentry/sentry-javascript/blob/develop/CHANGELOG.md)
-          - [Releases](https://github.com/getsentry/sentry-javascript/releases)
-          - [npm](https://www.npmjs.com/package/@sentry/core)
-
-          ### 升级建议
-
-          1. 查看 changelog 确认是否有 breaking changes
-          2. 更新 \`package.json\` 中的版本号
-          3. 运行 \`yarn install && yarn test\` 验证兼容性
-          4. 如有 API 变更，同步更新 SDK 代码
-
-          > 此 Issue 由 GitHub Action 自动创建。
+          $marker
           EOF
-          )"

@@ -1,10 +1,10 @@
 {
   "repository": "https://github.com/lizhiyao/sentry-miniapp.git",
-  "commit": "b0b4fdfffd2a3872ea5ccbdbe494876079becf66",
-  "version": "2.3.1",
-  "sha256": "cb8d49a4ef9221b9f222a0b50466df4f5a0ae49685be7dffded2dd21abebb287",
+  "commit": "ade0de28ef2729b6d5031ae68c603d585a04928f",
+  "version": "2.3.2",
+  "sha256": "dc2ed1fab5eed7b3bb5f222d0b2114f0099b7acb55562105e2902c8a5b020f7c",
   "runtime": {
-    "core": "11.20.0",
+    "core": "11.28.0",
     "coreJs": "3.50.0",
     "coreJsPure": "patch:core-js-pure@npm%3A3.50.0#~/.yarn/patches/core-js-pure-npm-3.50.0-ef4916a342.patch",
     "node": ">=20.19.0 <22.0.0 || >=22.12.0 <23.0.0 || >=23.2.0"

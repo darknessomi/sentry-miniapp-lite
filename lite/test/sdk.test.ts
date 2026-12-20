@@ -19,7 +19,7 @@ const app = <T>(definition: T): T => definition;
 const page = <T>(definition: T): T => definition;
 const navigate = vi.fn((_options: { url: string }) => 'native navigation');
 
-function host() {
+function host(responseHeaders: Record<string, string> = {}) {
   return {
     request(request: {
       url: string;
@@ -27,7 +27,7 @@ function host() {
       success: (response: { statusCode: number; header: object }) => void;
     }) {
       requests.push(request);
-      request.success({ statusCode: 200, header: {} });
+      request.success({ statusCode: 200, header: responseHeaders });
       return { abort() {} };
     },
     onError(handler: HostCallback) {
@@ -137,6 +137,35 @@ describe('原生微信精简入口', () => {
     expect(
       captured.some((event) => event.exception?.values?.[0]?.type === 'UnhandledRejection'),
     ).toBe(true);
+  });
+
+  it('上报配置读取失败时抛出原异常，不绑定失效客户端，允许重新初始化', async () => {
+    const failure = new Error('headers unavailable');
+    const transportOptions = {
+      get headers(): Record<string, string> {
+        throw failure;
+      },
+    };
+    expect(() => init({ dsn, transportOptions })).toThrow(failure);
+    expect(getCurrentScope().getClient()).toBeUndefined();
+    expect(errorHandlers.size).toBe(0);
+    expect(rejectionHandlers.size).toBe(0);
+
+    init({ dsn, transportOptions: { requestTimeout: 1500, headers: { 'X-Test': 'retry' } } });
+    captureMessage('recovered');
+    expect(await flush(1000)).toBe(true);
+    expect(requests[0]).toMatchObject({ timeout: 1500, header: { 'X-Test': 'retry' } });
+    expect(events().map((event) => event.message)).toEqual(['recovered']);
+  });
+
+  it('错误类别限流结束后仍遵守更长的全局限流期限', async () => {
+    vi.stubGlobal('wx', host({ 'X-Sentry-Rate-Limits': '0:error:organization,60::organization' }));
+    init({ dsn });
+    captureMessage('first');
+    expect(await flush(1000)).toBe(true);
+    captureMessage('rate limited');
+    expect(await flush(1000)).toBe(true);
+    expect(events().map((event) => event.message)).toEqual(['first']);
   });
 
   it('拒绝临时作用域和采集回调内的重入，并保留业务过滤器', async () => {

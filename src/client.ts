@@ -57,7 +57,7 @@ import { SDK_NAME, SDK_VERSION } from './version';
 import { syncDebugIdsToCoreGlobal } from './debugIds';
 import { miniappStackParser } from './stacktrace';
 import { registerClientSpanDimensions } from './spanDimensions';
-import { SessionCapture } from './sessionCapture';
+import { resolveScopeSession } from './sessionCapture';
 
 /** 在安装宿主观测、构造资源或替换旧 runtime 前拒绝会被 Core 静默忽略的配置。 */
 export function assertSupportedOptions(options: Pick<MiniappOptions, 'traceLifecycle'>): void {
@@ -188,7 +188,8 @@ export class MiniappClient extends Client<MiniappClientOptions> {
   private readonly _revokeTransport: () => void;
   private readonly _transportRuntime: TransportRuntimeHandle | undefined;
   private readonly _offlineStore: MiniappOfflineStore | undefined;
-  private readonly _sessionCapture: SessionCapture;
+  // null 表示采集时没有会话，缺少键表示绕过 SDK capture 的 Core 调用。
+  private readonly _capturedSessions = new WeakMap<Scope, Session | null>();
   private readonly _sessionSendOperations = new WeakMap<
     Session,
     { inBeforeSend: boolean; pendingCapture: boolean }
@@ -196,6 +197,7 @@ export class MiniappClient extends Client<MiniappClientOptions> {
   private readonly _discardLateLogMetrics: () => void;
   // core 构造 transport 时即可调用 recorder；懒初始化且不在 super 返回后覆盖早期计数。
   declare private _clientReportOutcomes: Map<string, Outcome> | undefined;
+  private _sendingClientReport = false;
   private readonly _pendingOperationStops: Set<() => void>;
   private _closePromise: Promise<boolean> | undefined;
   private _retirementTimer: ReturnType<typeof setTimeout> | undefined;
@@ -228,6 +230,14 @@ export class MiniappClient extends Client<MiniappClientOptions> {
         : undefined;
     const wasInBeforeSend = sessionSend?.inBeforeSend;
     if (sessionSend) sessionSend.inBeforeSend = true;
+    // Core 在等待 transport 后触发 afterEnvelope。只在报告钩子内防重入，
+    // 等待网络期间仍要记录其他事件被异步过滤的计数。
+    const enteringReportHook =
+      hook === 'afterEnvelope' &&
+      this._lifetime.state === 'closing' &&
+      !this._sendingClientReport &&
+      envelopeContainsItemType(args[0] as Envelope, ['client_report']);
+    if (enteringReportHook) this._sendingClientReport = true;
     this._hookDepth++;
     try {
       withTelemetryCritical(() =>
@@ -235,6 +245,7 @@ export class MiniappClient extends Client<MiniappClientOptions> {
       );
     } finally {
       if (sessionSend) sessionSend.inBeforeSend = !!wasInBeforeSend;
+      if (enteringReportHook) this._sendingClientReport = false;
       this._hookDepth--;
       if (this._hookDepth === 0 && this._finishPending && !this._finishing) this._finishClosed();
     }
@@ -247,13 +258,8 @@ export class MiniappClient extends Client<MiniappClientOptions> {
    */
   public constructor(options: MiniappLowLevelClientOptions) {
     const runtimeManaged = !!options && runtimeConstructionOptions.delete(options);
-    if (!options) {
-      throw new Error(
-        'Direct MiniappClient construction requires an explicit transport; use init for the managed runtime',
-      );
-    }
-    assertSupportedOptions(options);
-    const { transport: transportFactory, ...snapshot } = options;
+    if (options) assertSupportedOptions(options);
+    const { transport: transportFactory, ...snapshot } = options ?? {};
     if (!runtimeManaged && typeof transportFactory !== 'function') {
       throw new Error(
         'Direct MiniappClient construction requires an explicit transport; use init for the managed runtime',
@@ -265,7 +271,6 @@ export class MiniappClient extends Client<MiniappClientOptions> {
     const environment = new EnvironmentState(options);
     const lifetime = new ClientLifetime();
     const pendingOperationStops = new Set<() => void>();
-    const sessionCapture = new SessionCapture();
     const dsn = options.dsn ? makeDsn(options.dsn) : undefined;
     let shutdownTransport = (): void => {};
     let revokeTransport = (): void => {};
@@ -310,10 +315,6 @@ export class MiniappClient extends Client<MiniappClientOptions> {
       flush: (timeout) =>
         lifetime.state === 'closed' ? Promise.resolve(false) : transport.flush(timeout),
     });
-    const managedOffline = (transport: Transport): Transport => {
-      transportRuntime = getTransportRuntime(transport);
-      return guardTransport(transport);
-    };
     const usesCustomTransport = typeof transportFactory === 'function';
     const defaultIntegrationsMode = resolveDefaultIntegrationsMode(options.defaultIntegrations);
     const hasConfiguredMiniappPlatform =
@@ -361,10 +362,10 @@ export class MiniappClient extends Client<MiniappClientOptions> {
       sendClientReports: options.sendClientReports ?? true,
       beforeSend: (event, hint) => {
         const result = beforeSend ? withTelemetryCritical(() => beforeSend(event, hint)) : event;
-        // 每次 callback 结果独立绑定，业务复用同一对象也不能串 Session；非法结果仍由 core 验证。
-        const bind = (processed: typeof event | null): typeof event | null =>
-          sessionCapture.bind(isPlainObject(processed) ? { ...processed } : processed, hint);
-        return isThenable(result) ? resolvedSyncPromise(result).then(bind) : bind(result);
+        // 隔离复用的业务对象，避免 Core 在发送时改写原对象。
+        const copy = (processed: typeof event | null): typeof event | null =>
+          isPlainObject(processed) ? { ...processed } : processed;
+        return isThenable(result) ? resolvedSyncPromise(result).then(copy) : copy(result);
       },
       beforeSendLog: (log) => {
         if (!lifetime.acceptsTelemetry()) return null;
@@ -442,56 +443,69 @@ export class MiniappClient extends Client<MiniappClientOptions> {
 
         // 同意门与弱网重试共用一层 core offline；required=true 保留强制缓存含义。
         // 自定义 transport 也经过 consent 入口，不旁路 core 私有队列。
-        if (options.requireConsent === true) {
-          const store = runtimeStore({
-            // 授权前后共用 consent 配置和保留最旧的淘汰策略，不切换到 offlineCache 默认值。
-            offlineCacheLimit: consent.config.cacheLimit ?? 100,
-            ...(consent.config.cacheMaxAge !== undefined && {
-              offlineCacheMaxAge: consent.config.cacheMaxAge,
-            }),
-            ...(consent.config.cacheMaxBytes !== undefined && {
-              maxBytes: consent.config.cacheMaxBytes,
-            }),
-            evictionMode: 'preserve-oldest',
-            onDrop: consent.notifyDrop,
-          });
-          return managedOffline(
-            createConsentAwareOfflineTransport(
-              baseTransport,
-              miniappTransportOptions,
-              store,
-              () => consent.isGranted(),
-              () => lifetime.canUseStore(),
-            ),
-          );
+        const requiresConsent = options.requireConsent === true;
+        if (!requiresConsent && (usesCustomTransport || options.enableOfflineCache === false)) {
+          return baseTransport;
         }
-
-        if (!transportFactory && options.enableOfflineCache !== false) {
-          const store = runtimeStore({
-            ...(options.offlineCacheLimit !== undefined && {
-              offlineCacheLimit: options.offlineCacheLimit,
-            }),
-            ...(options.offlineCacheMaxAge !== undefined && {
-              offlineCacheMaxAge: options.offlineCacheMaxAge,
-            }),
-          });
-          return managedOffline(
-            createConsentAwareOfflineTransport(
-              baseTransport,
-              transportOptions,
-              store,
-              () => consent.isGranted(),
-              () => lifetime.canUseStore(),
-              true,
-            ),
-          );
-        }
-
-        return baseTransport;
+        const store = requiresConsent
+          ? runtimeStore({
+              // 授权前后共用 consent 配置和保留最旧的淘汰策略，不切换到 offlineCache 默认值。
+              offlineCacheLimit: consent.config.cacheLimit ?? 100,
+              ...(consent.config.cacheMaxAge !== undefined && {
+                offlineCacheMaxAge: consent.config.cacheMaxAge,
+              }),
+              ...(consent.config.cacheMaxBytes !== undefined && {
+                maxBytes: consent.config.cacheMaxBytes,
+              }),
+              evictionMode: 'preserve-oldest',
+              onDrop: consent.notifyDrop,
+            })
+          : runtimeStore({
+              ...(options.offlineCacheLimit !== undefined && {
+                offlineCacheLimit: options.offlineCacheLimit,
+              }),
+              ...(options.offlineCacheMaxAge !== undefined && {
+                offlineCacheMaxAge: options.offlineCacheMaxAge,
+              }),
+            });
+        const offline = createConsentAwareOfflineTransport(
+          baseTransport,
+          miniappTransportOptions,
+          store,
+          () => consent.isGranted(),
+          () => lifetime.canUseStore(),
+          !requiresConsent,
+        );
+        transportRuntime = getTransportRuntime(offline);
+        return guardTransport(offline);
       },
     };
 
+    // Core 先读取 bufferSize，再在有 DSN 时展开用户配置。把展开放进下方的工厂，
+    // 使配置 getter 和工厂抛出的原异常都能在绑定 runtime 前传回调用方。
+    const suppliedTransportOptions = clientOptions.transportOptions;
+    if (suppliedTransportOptions) {
+      clientOptions.transportOptions = Object.defineProperty({}, 'bufferSize', {
+        value: suppliedTransportOptions.bufferSize,
+      });
+    }
+    // Core 11.22 起捕获工厂异常。保留任意抛出值，包括 undefined。
+    const createTransport = clientOptions.transport;
+    let transportFailure: { cause: unknown } | undefined;
+    clientOptions.transport = ({ url, ...defaults }) => {
+      try {
+        return createTransport({ ...defaults, ...suppliedTransportOptions, url });
+      } catch (cause) {
+        transportFailure = { cause };
+        throw cause;
+      }
+    };
     super(clientOptions);
+    if (transportFailure) throw transportFailure.cause;
+    // 构造期的适配器只用一次，公开配置仍提供原来的工厂与选项。
+    const publicOptions = super.getOptions();
+    publicOptions.transport = createTransport;
+    if (suppliedTransportOptions) publicOptions.transportOptions = suppliedTransportOptions;
     // JS 未处理异常不是宿主进程崩溃证据。
     this._unhandledSessionStatus = 'unhandled';
     this._lifetime = lifetime;
@@ -500,7 +514,6 @@ export class MiniappClient extends Client<MiniappClientOptions> {
     this._shutdownTransport = shutdownTransport;
     this._revokeTransport = revokeTransport;
     this._transportRuntime = transportRuntime;
-    this._sessionCapture = sessionCapture;
     this._discardLateLogMetrics = () => {
       if (discardingLogMetrics) return;
       discardingLogMetrics = true;
@@ -539,9 +552,6 @@ export class MiniappClient extends Client<MiniappClientOptions> {
         }
       }
     });
-    this.on('postprocessEvent', (event, hint) => {
-      sessionCapture.bind(event, hint);
-    });
     this.addEventProcessor((event) => environment.fillEvent(event));
 
     if (usesCustomTransport) {
@@ -578,10 +588,17 @@ export class MiniappClient extends Client<MiniappClientOptions> {
     );
   }
 
+  private _captureScope(current: Scope = getCurrentScope(), isolation?: Scope): Scope {
+    const session = resolveScopeSession(current, isolation);
+    const scope = current.clone();
+    scope.setSession(session);
+    this._capturedSessions.set(scope, session ?? null);
+    return scope;
+  }
+
   public override captureException(exception: unknown, hint?: EventHint, scope?: Scope): string {
     if (!this._lifetime.acceptsTelemetry()) return hint?.event_id ?? uuid4();
-    const captured = this._sessionCapture.prepare(hint, scope);
-    return super.captureException(exception, captured.hint, captured.scope);
+    return super.captureException(exception, hint, this._captureScope(scope));
   }
 
   public override captureMessage(
@@ -591,25 +608,23 @@ export class MiniappClient extends Client<MiniappClientOptions> {
     scope?: Scope,
   ): string {
     if (!this._lifetime.acceptsTelemetry()) return hint?.event_id ?? uuid4();
-    const captured = this._sessionCapture.prepare(hint, scope);
-    return super.captureMessage(message, level, captured.hint, captured.scope);
+    return super.captureMessage(message, level, hint, this._captureScope(scope));
   }
 
   public override captureEvent(event: Event, hint?: EventHint, scope?: Scope): string {
     if (!this._lifetime.acceptsTelemetry()) return hint?.event_id ?? uuid4();
     const metadata = event.sdkProcessingMetadata;
-    const captured = this._sessionCapture.prepare(
-      hint,
+    const captured = this._captureScope(
       metadata?.capturedSpanScope ?? scope,
       metadata?.capturedSpanIsolationScope,
     );
     if (metadata?.capturedSpanScope) {
       event = {
         ...event,
-        sdkProcessingMetadata: { ...metadata, capturedSpanScope: captured.scope },
+        sdkProcessingMetadata: { ...metadata, capturedSpanScope: captured },
       };
     }
-    return super.captureEvent(event, captured.hint, captured.scope);
+    return super.captureEvent(event, hint, captured);
   }
 
   public override captureSession(session: Session): void {
@@ -636,10 +651,24 @@ export class MiniappClient extends Client<MiniappClientOptions> {
     }
   }
 
-  /** 只选择捕获时的 Session；是否更新、状态和发送时机继续由 core 决定。 */
-  protected override _updateSessionFromEvent(session: Session, event: Event): void {
-    const captured = this._sessionCapture.sessionFor(event, session);
-    if (captured) super._updateSessionFromEvent(captured, event);
+  /** Core 在过滤后才更新会话。保留原 isolation scope 的 lastEventId 等副作用。 */
+  protected override _updateSessions(event: Event, current: Scope, isolation: Scope): void {
+    const session = this._capturedSessions.get(current);
+    if (session === undefined) return super._updateSessions(event, current, isolation);
+    if (session) super._updateSessionFromEvent(session, event);
+  }
+
+  protected override _canErrorChangeSessions(
+    event: Event,
+    hint: EventHint,
+    current: Scope,
+    isolation: Scope,
+  ): boolean {
+    // 已经采样丢弃且采集时没有会话的错误，无需因随后启动的会话运行过滤器。
+    return (
+      this._capturedSessions.get(current) !== null &&
+      super._canErrorChangeSessions(event, hint, current, isolation)
+    );
   }
 
   /** 顶层 API 只路由当前实例；实例 API 永远修改自己的 consent。 */
@@ -648,7 +677,9 @@ export class MiniappClient extends Client<MiniappClientOptions> {
   }
 
   public setConsent(granted: boolean): void {
-    if (this._lifetime.state !== 'open' || !this._consent.config.required) return;
+    if (!this._consent.config.required || this._lifetime.state === 'closed') return;
+    // 关闭时仍可能有在途请求和待发报告，允许撤回但不再重新放行。
+    if (granted && this._lifetime.state === 'closing') return;
     const changed = this._consent.isGranted() !== granted;
     this._consent.setGranted(granted);
     for (const producer of changed ? [...this._automaticProducers] : []) {
@@ -749,6 +780,8 @@ export class MiniappClient extends Client<MiniappClientOptions> {
     count = 1,
   ): void {
     if (!this.getOptions().sendClientReports || this._lifetime?.state === 'closed') return;
+    // 普通 flush 的报告钩子可以为下一轮记账。关闭时不能让报告同步产生自己的补报。
+    if (this._sendingClientReport && this._lifetime.state === 'closing') return;
     const key = `${reason}:${category}`;
     const outcomes = (this._clientReportOutcomes ??= new Map());
     const previous = outcomes.get(key);
@@ -763,6 +796,7 @@ export class MiniappClient extends Client<MiniappClientOptions> {
     const dsn = this.getDsn();
     if (
       !dsn ||
+      this._sendingClientReport ||
       !this.getOptions().sendClientReports ||
       !this._consent.isGranted() ||
       !this._lifetime.canSend() ||
@@ -770,18 +804,30 @@ export class MiniappClient extends Client<MiniappClientOptions> {
     )
       return;
     const outcomes = [...this._clientReportOutcomes.values()];
-    // 发送 hook 的新 drop 属于下一批；失败报告仍由现有 transport 策略处理。
     this._clientReportOutcomes = new Map();
-    void this.sendEnvelope(
-      createClientReportEnvelope(outcomes, this.getOptions().tunnel ? dsnToString(dsn) : undefined),
-    );
+    this._sendingClientReport = true;
+    try {
+      const envelope = createClientReportEnvelope(
+        outcomes,
+        this.getOptions().tunnel ? dsnToString(dsn) : undefined,
+      );
+      // Core 在 transport 的 try/catch 之前执行 beforeEnvelope。报告失败不再递归上报。
+      void Promise.resolve(this.sendEnvelope(envelope)).catch(() => {});
+    } finally {
+      this._sendingClientReport = false;
+    }
   }
 
   /** 原生无期限 processing poll 在 dispose 后仍会循环；每个 core tick 间检查宿主终态。 */
   protected override async _isClientDoneProcessing(timeout?: number): Promise<boolean> {
+    const closing = this._lifetime.state === 'closing';
     let ticked = 0;
     while ((!timeout || ticked < timeout) && this._lifetime.state !== 'closed') {
-      if (await super._isClientDoneProcessing(1)) return true;
+      if (await super._isClientDoneProcessing(1)) {
+        // 显式关闭没有下一次 flush。在 Core 排空 transport 前补交异步过滤产生的计数。
+        if (closing && this._lifetime.closingReason === 'client_closed') this._sendClientReport();
+        return true;
+      }
       ticked++;
     }
     return false;

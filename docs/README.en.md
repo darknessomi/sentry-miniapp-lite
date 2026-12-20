@@ -2,7 +2,7 @@
 
 **Sentry Miniapp Lite is for native WeChat Mini Programs with a tight main-package budget that still need to diagnose production errors.** It sends JavaScript errors to Sentry with device context and recent page, navigation and interaction breadcrumbs. Source Maps help locate the original application code.
 
-The priority is to keep the runtime small. The standalone JS in `2.3.1` measures **150.22 KiB**, and the build enforces a **154 KiB** JS budget. The mini program runs from one CommonJS file.
+The priority is to keep the runtime small. The standalone JS in `2.3.2` measures **148.53 KiB**, and the build enforces a **154 KiB** JS budget. The mini program runs from one CommonJS file.
 
 [简体中文](../README.md)
 
@@ -10,7 +10,7 @@ The priority is to keep the runtime small. The standalone JS in `2.3.1` measures
 
 Go to the upstream project for the full SDK's integration guides, configuration reference, platform support, examples and release history. [Upstream repository](https://github.com/lizhiyao/sentry-miniapp) · [Upstream documentation](https://sentry-miniapp.pages.dev/)
 
-The Lite edition reuses the pinned upstream source for error collection, Source Maps and breadcrumbs. **Its version number follows the upstream snapshot**. `sentry-miniapp-lite@2.3.1` corresponds to `sentry-miniapp@2.3.1`, so you can consult upstream docs for that version for the retained features. [Pinned upstream source](../upstream.lock.json)
+The Lite edition reuses the pinned upstream source for error collection, Source Maps and breadcrumbs. **Its version number follows the upstream snapshot**. `sentry-miniapp-lite@2.3.2` corresponds to `sentry-miniapp@2.3.2`, so you can consult upstream docs for that version for the retained features. [Pinned upstream source](../upstream.lock.json)
 
 ## Install
 
@@ -36,6 +36,8 @@ App({});
 ```
 
 Use `captureException`, `captureMessage` or `addBreadcrumb` for explicit reporting and context. Page and navigation query parameters are omitted by default. The build also includes a Source Map and public TypeScript declarations. TypeScript users can import `LiteOptions` and `User` directly from `sentry-miniapp-lite`. All required types ship with the package.
+
+When Sentry applies both global and error-specific rate limits, the SDK uses the later deadline.
 
 The Lite build trims Core's internal debug logging. Tracing, user feedback, sessions, standalone logs and metrics, offline delivery and replay are available in the full SDK.
 

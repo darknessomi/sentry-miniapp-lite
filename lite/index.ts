@@ -88,7 +88,10 @@ class LiteClient extends Client<LiteClientOptions> {
 
   public constructor(options: LiteClientOptions) {
     const lifetime = new ClientLifetime();
-    const { beforeSend, beforeBreadcrumb } = options;
+    const { beforeSend, beforeBreadcrumb, transportOptions } = options;
+    const transport: LiteClientOptions['transport'] = (settings) =>
+      createMiniappTransport(settings, () => lifetime.canSend());
+    let transportFailure: { cause: unknown } | undefined;
     super({
       ...options,
       ...(beforeSend && {
@@ -101,9 +104,25 @@ class LiteClient extends Client<LiteClientOptions> {
           : breadcrumb;
         return lifetime.acceptsTelemetry() ? result : null;
       },
-      transport: (transportOptions) =>
-        createMiniappTransport(transportOptions, () => lifetime.canSend()),
+      // Core 11.22 起会捕获工厂异常。保留其预读的 bufferSize，在工厂内展开其余配置，
+      // 以便在绑定客户端之前将配置和工厂的原始异常传回调用方。
+      ...(transportOptions && {
+        transportOptions: Object.defineProperty({}, 'bufferSize', {
+          value: transportOptions.bufferSize,
+        }),
+      }),
+      transport: ({ url, ...defaults }) => {
+        try {
+          return transport({ ...defaults, ...transportOptions, url });
+        } catch (cause) {
+          transportFailure = { cause };
+          throw cause;
+        }
+      },
     });
+    if (transportFailure) throw transportFailure.cause;
+    this.getOptions().transport = transport;
+    if (transportOptions) this.getOptions().transportOptions = transportOptions;
     this.lifetime = lifetime;
     registerClientLifetime(this, lifetime);
     const sdkMetadata = this.getSdkMetadata()?.sdk;

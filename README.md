@@ -2,7 +2,7 @@
 
 **Sentry Miniapp Lite 面向主包空间紧张、需要排查线上异常的原生微信小程序。** 它把 JavaScript 异常发到 Sentry，让开发者结合设备信息、报错前的页面、导航和交互记录，以及 Source Map 还原出的业务堆栈，定位难以复现的问题。
 
-项目优先控制接入监控增加的运行时代码。`2.3.1` 的独立 JS 实测为 **150.22 KiB**，构建会检查 **154 KiB** 的 JS 预算。接入小程序时，复制一份 CommonJS 文件即可运行。
+项目优先控制接入监控增加的运行时代码。`2.3.2` 的独立 JS 实测为 **148.53 KiB**，构建会检查 **154 KiB** 的 JS 预算。接入小程序时，复制一份 CommonJS 文件即可运行。
 
 简体中文 · [English](docs/README.en.md)
 
@@ -10,7 +10,7 @@
 
 查询完整 SDK 的接入指南、API 配置、跨端支持、示例或发布记录时，请到原项目查看。[原项目仓库](https://github.com/lizhiyao/sentry-miniapp) · [原项目文档](https://sentry-miniapp.pages.dev/)
 
-本项目保留的错误采集、Source Map 和面包屑复用所锁定的原项目源码，**精简版版本号跟随该上游快照的版本号**。当前 `sentry-miniapp-lite@2.3.1` 对齐 `sentry-miniapp@2.3.1`。查阅原项目文档时，可按同一版本核对这部分功能。具体源码提交见 [上游版本锁](upstream.lock.json)。
+本项目保留的错误采集、Source Map 和面包屑复用所锁定的原项目源码，**精简版版本号跟随该上游快照的版本号**。当前 `sentry-miniapp-lite@2.3.2` 对齐 `sentry-miniapp@2.3.2`。查阅原项目文档时，可按同一版本核对这部分功能。具体源码提交见 [上游版本锁](upstream.lock.json)。
 
 ## 接入
 
@@ -43,7 +43,7 @@ TypeScript 项目只需安装精简包，即可从 `sentry-miniapp-lite` 导入 
 - 自动记录宿主全局异常、未处理的 Promise 拒绝和计时器回调异常。业务也可以调用 `captureException` 或 `captureMessage`。
 - 错误事件可携带页面生命周期、路由跳转、点击或触摸的面包屑。可通过 `beforeBreadcrumb` 和 `beforeSend` 调整采集，默认省略页面与路由的查询参数。
 - 支持 `setUser`、`setTag`、`setContext`、`setExtra` 和 `withScope`，用于补充业务上下文。
-- 事件通过微信请求通道实时发送，受内存队列、请求超时和 Sentry 限流约束。
+- 事件通过微信请求通道实时发送，受内存队列、请求超时和 Sentry 限流约束。全局限流与错误类别限流同时生效时，以较晚的截止时间为准。
 
 构建裁去 Core 内部调试日志。性能追踪、用户反馈、会话、独立日志与指标、离线补发和回放由上游完整 SDK 提供。
 
